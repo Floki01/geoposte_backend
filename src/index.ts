@@ -1,4 +1,4 @@
-import express = require("express");
+import express from "express";
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
