@@ -1,0 +1,121 @@
+---
+alwaysApply: true
+---
+---
+description: Standardize JSON responses and HTTP status codes across GeoPoste API endpoints
+alwaysApply: true
+---
+
+# API Response Rules
+
+## General principles
+
+- Use a consistent JSON response structure across all API endpoints.
+- Apply the Response Envelope pattern.
+- Use English for JSON keys and error codes.
+- User-facing messages may be written in Spanish.
+- Always use the appropriate HTTP status code.
+- Never expose stack traces, SQL errors, internal exceptions, or sensitive information.
+
+## Successful responses
+
+Use the following structure for successful responses:
+
+```json
+{
+  "success": true,
+  "message": "Poste creado correctamente",
+  "data": {
+    "id": "uuid-del-poste"
+  }
+}
+```
+
+Rules:
+- `success`: always `true`.
+- `message`: describes the operation result.
+- `data`: contains the returned resource or result. Use `null` when no data needs to be returned.
+- `meta`: optional; use only when additional metadata is necessary, such as pagination.
+- Do not add unnecessary fields.
+
+## Error responses
+
+Use the following structure for errors:
+
+```json
+{
+  "success": false,
+  "code": "POLE_NOT_FOUND",
+  "message": "No se encontró el poste solicitado",
+  "errors": null
+}
+```
+
+Rules:
+- `success`: always `false`.
+- `code`: a stable error identifier in `UPPER_SNAKE_CASE`.
+- `message`: a clear and safe explanation of the error.
+- `errors`: structured validation details when applicable; otherwise, `null`.
+- Keep error codes independent of message language.
+- Use descriptive codes such as `VALIDATION_ERROR`, `POLE_NOT_FOUND`, and `INTERNAL_SERVER_ERROR`.
+
+## Validation errors
+
+For field-level validation errors, use a structured object:
+
+```json
+{
+  "success": false,
+  "code": "VALIDATION_ERROR",
+  "message": "Los datos enviados no son válidos",
+  "errors": {
+    "code": "El código del poste es obligatorio",
+    "type": "El tipo de poste no es válido"
+  }
+}
+```
+
+Do not return field validation details as an unstructured string when structured information is available.
+
+## HTTP status codes
+
+Use status codes consistently:
+
+- `200 OK`: successful request.
+- `201 Created`: resource created successfully.
+- `204 No Content`: successful operation without a response body. Do not return a JSON envelope with this status.
+- `400 Bad Request`: malformed or invalid request.
+- `401 Unauthorized`: authentication is required or credentials are invalid.
+- `403 Forbidden`: insufficient permissions.
+- `404 Not Found`: requested resource does not exist.
+- `409 Conflict`: resource conflict.
+- `422 Unprocessable Content`: semantically invalid input, when appropriate.
+- `500 Internal Server Error`: unexpected server error.
+
+Never return `200 OK` for failed operations.
+
+## Responsibilities by layer
+
+- Controllers translate service results into HTTP responses using the standard response structure.
+- Services contain business logic and must not depend on Express `Request` or `Response`.
+- Repositories handle data access and must not construct HTTP responses.
+- Centralize common response helpers and error-handling middleware when they reduce duplication.
+- Avoid duplicating response-building logic across controllers.
+- Do not introduce unnecessary abstractions.
+
+## Error handling
+
+- Handle expected business errors explicitly.
+- Use centralized error-handling middleware for unexpected errors.
+- Map known errors to the appropriate error code and HTTP status.
+- Return safe messages to clients; keep technical details in server logs.
+- Do not silently convert failed operations into successful responses.
+
+## Implementation requirements
+
+- Inspect the existing code before making changes.
+- Reuse existing response helpers and error-handling middleware when available.
+- Keep the response format consistent across all modules.
+- Add or update tests for response bodies and HTTP status codes.
+- Modify only the functionality required by the task.
+- Do not introduce unrelated changes.

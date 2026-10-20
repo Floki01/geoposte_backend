@@ -1,0 +1,110 @@
+---
+alwaysApply: true
+---
+---
+description: Modular feature-first architecture for the GeoPoste backend
+alwaysApply: true
+---
+
+# Backend Architecture Rules
+
+## 1. General Principles
+
+- Organize the backend by business feature, not by technical file type.
+- Maximize cohesion within each module and minimize coupling between modules.
+- Keep each module responsible for its own business logic and data access.
+- Prefer simple, maintainable solutions over unnecessary abstractions.
+- Use TypeScript, Express, Prisma, PostgreSQL and PostGIS.
+- Follow the existing project conventions and avoid unnecessary refactoring.
+
+## 2. Folder Structure
+
+Organize business features under `src/modules/`.
+
+Example:
+
+src/
+  modules/
+    surveys/
+      surveys.routes.ts
+      surveys.controller.ts
+      surveys.service.ts
+      surveys.repository.ts
+    poles/
+      poles.routes.ts
+      poles.controller.ts
+      poles.service.ts
+      poles.repository.ts
+    connections/
+      connections.routes.ts
+      connections.controller.ts
+      connections.service.ts
+      connections.repository.ts
+  config/
+  middleware/
+  app.ts
+  server.ts
+
+This is an example, not a requirement to create all modules immediately.
+
+Create modules only when their functionality is needed.
+
+## 3. Module Responsibilities
+
+- `*.routes.ts`: Define Express routes and attach middleware and controllers.
+- `*.controller.ts`: Handle HTTP requests and responses. Keep controllers thin.
+- `*.service.ts`: Implement business rules and coordinate operations.
+- `*.repository.ts`: Handle database access through Prisma or SQL.
+- `*.model.ts`: Create only when a separate domain model or type is genuinely needed. Do not duplicate Prisma models unnecessarily.
+
+Keep related files inside their respective module.
+
+## 4. Separation of Responsibilities
+
+- Routes must not contain business logic or database queries.
+- Controllers must not access Prisma directly.
+- Services must not depend on Express request or response objects.
+- Repositories must not handle HTTP responses or status codes.
+- Do not place business logic in `app.ts` or `server.ts`.
+- Keep shared middleware and configuration outside business modules.
+
+## 5. Dependencies and Coupling
+
+- A module should own its business rules and data access.
+- Avoid importing another module's internal repository or service directly.
+- When cross-module interaction is necessary, use a clear and minimal interface.
+- Avoid circular dependencies.
+- Do not create shared utilities or abstractions unless they have a genuine shared purpose.
+- Do not create a separate module for every database table automatically.
+
+## 6. Database
+
+- Use Prisma for standard database operations.
+- Keep database queries inside repositories.
+- Use parameterized SQL through Prisma when PostGIS operations require SQL unsupported by Prisma's regular API.
+- Keep spatial queries within the relevant module's repository.
+- Use database transactions when multiple operations must succeed or fail together.
+- Do not access the database directly from controllers or routes.
+
+## 7. Express Application
+
+- `app.ts` configures Express, middleware, routes and error handling.
+- `server.ts` starts the HTTP server and handles shutdown.
+- Keep environment configuration separate from business modules.
+- Use centralized error-handling middleware.
+- Validate incoming request data before executing business operations.
+
+## 8. Implementation Rules
+
+- Inspect the existing code before making changes.
+- Reuse existing modules and conventions.
+- Implement only the requested functionality.
+- Avoid premature abstractions, excessive layering and speculative features.
+- Do not introduce microservices, CQRS or complex architectural patterns without a concrete requirement.
+- Preserve strict TypeScript typing and handle errors explicitly.
+
+## 9. Completion
+
+After making changes, run the relevant tests, TypeScript checks and linting commands available in the project.
+
+Report modified files and verification results accurately.
