@@ -16,6 +16,11 @@ export const env = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  jwt: {
+    accessSecret: requireEnv("JWT_ACCESS_SECRET"),
+    accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? "15m",
+    refreshExpiresInDays: Number(process.env.JWT_REFRESH_EXPIRES_IN_DAYS) || 7,
+  },
   storage: {
     endpoint: requireEnv("MINIO_ENDPOINT"),
     port: Number(requireEnv("MINIO_PORT")),

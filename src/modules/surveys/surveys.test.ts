@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 import type { Server } from "node:http";
+import bcrypt from "bcryptjs";
 import { app } from "../../app.js";
 import { env } from "../../config/env.js";
 import { prisma } from "../../infrastructure/prisma.js";
@@ -10,12 +11,33 @@ import { deleteFiles, fileExists } from "../../infrastructure/storage.js";
 
 let server: Server;
 let baseUrl: string;
+let accessToken: string;
 const createdSurveyIds: string[] = [];
+const testUserEmail = `surveys-test-${randomUUID()}@example.com`;
+const testUserPassword = "TestPassword123!";
 
 before(async () => {
+  await prisma.usuario.create({
+    data: {
+      email: testUserEmail,
+      passwordHash: await bcrypt.hash(testUserPassword, 4),
+      nombre: "Usuario de pruebas",
+      rol: "ADMIN",
+    },
+  });
+
   server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const loginResponse = await fetch(`${baseUrl}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: testUserEmail, password: testUserPassword }),
+  });
+  const loginBody = (await loginResponse.json()) as Record<string, any>;
+  assert.equal(loginResponse.status, 200);
+  accessToken = loginBody.data.accessToken;
 });
 
 after(async () => {
@@ -25,9 +47,14 @@ after(async () => {
   });
   await deleteFiles(photos.map((photo) => photo.claveArchivo));
   await prisma.levantamiento.deleteMany({ where: { id: { in: createdSurveyIds } } });
+  await prisma.usuario.deleteMany({ where: { email: testUserEmail } });
   await prisma.$disconnect();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return { Authorization: `Bearer ${accessToken}`, ...extra };
+}
 
 function jpeg(name: string): File {
   return new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], name, { type: "image/jpeg" });
@@ -43,8 +70,18 @@ function surveyForm(data: unknown, files: Record<string, File> = {}): FormData {
 }
 
 async function postSurvey(body: FormData | string, headers: Record<string, string> = {}) {
-  const response = await fetch(`${baseUrl}/surveys`, { method: "POST", body, headers });
+  const response = await fetch(`${baseUrl}/surveys`, {
+    method: "POST",
+    body,
+    headers: authHeaders(headers),
+  });
   return { status: response.status, body: (await response.json()) as Record<string, any> };
+}
+
+async function authFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${accessToken}`);
+  return fetch(`${baseUrl}${path}`, { ...init, headers });
 }
 
 const validSurvey = {
@@ -63,6 +100,21 @@ const validSurvey = {
 };
 
 describe("POST /surveys", () => {
+  test("rechaza peticiones sin autenticación", async () => {
+    const response = await fetch(`${baseUrl}/surveys`, {
+      method: "POST",
+      body: surveyForm(validSurvey),
+    });
+
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      code: "UNAUTHORIZED",
+      message: "Se requiere autenticación",
+      errors: null,
+    });
+  });
+
   test("guarda el levantamiento con su grafo y sus fotos", async () => {
     const { status, body } = await postSurvey(
       surveyForm(validSurvey, { "foto-1": jpeg("IMG_0001.jpg"), "foto-2": jpeg("IMG_0002.jpg") }),
@@ -194,7 +246,7 @@ describe("GET /surveys", () => {
   }
 
   test("lista los levantamientos con sus totales y el total registrado", async () => {
-    const response = await fetch(`${baseUrl}/surveys?page=1&pageSize=5`);
+    const response = await authFetch("/surveys?page=1&pageSize=5");
     const body = (await response.json()) as Record<string, any>;
 
     assert.equal(response.status, 200);
@@ -216,7 +268,7 @@ describe("GET /surveys", () => {
   });
 
   test("devuelve el grafo completo de un levantamiento", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${survey.id}`);
+    const response = await authFetch(`/surveys/${survey.id}`);
     const body = (await response.json()) as Record<string, any>;
 
     assert.equal(response.status, 200);
@@ -254,7 +306,7 @@ describe("GET /surveys", () => {
   });
 
   test("responde 404 si el levantamiento no existe", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${randomUUID()}`);
+    const response = await authFetch(`/surveys/${randomUUID()}`);
 
     assert.equal(response.status, 404);
     assert.deepEqual(await response.json(), {
@@ -266,7 +318,7 @@ describe("GET /surveys", () => {
   });
 
   test("responde 400 si el id no es un UUID", async () => {
-    const response = await fetch(`${baseUrl}/surveys/no-es-uuid`);
+    const response = await authFetch("/surveys/no-es-uuid");
     const body = (await response.json()) as Record<string, any>;
 
     assert.equal(response.status, 400);
@@ -275,7 +327,7 @@ describe("GET /surveys", () => {
   });
 
   test("responde 400 si la paginación no es válida", async () => {
-    const response = await fetch(`${baseUrl}/surveys?pageSize=500`);
+    const response = await authFetch("/surveys?pageSize=500");
     const body = (await response.json()) as Record<string, any>;
 
     assert.equal(response.status, 400);
@@ -303,14 +355,14 @@ describe("GET /surveys/:id/photos/:photoId", () => {
     otherSurveyId = withoutPhotos.body.data.id;
     createdSurveyIds.push(surveyId, otherSurveyId);
 
-    const detail = (await (await fetch(`${baseUrl}/surveys/${surveyId}`)).json()) as Record<string, any>;
+    const detail = (await (await authFetch(`/surveys/${surveyId}`)).json()) as Record<string, any>;
     const p1 = detail.data.poles.find((pole: { code: string | null }) => pole.code === "A-01");
     photo = p1.photos.find((candidate: { fileName: string }) => candidate.fileName === "Poste 01 (frente).jpg");
     assert.ok(photo);
   });
 
   test("entrega el archivo de la foto con su tipo de contenido", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${surveyId}/photos/${photo.id}`);
+    const response = await authFetch(`/surveys/${surveyId}/photos/${photo.id}`);
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/jpeg");
@@ -324,11 +376,8 @@ describe("GET /surveys/:id/photos/:photoId", () => {
   });
 
   test("responde 404 si la foto no existe o pertenece a otro levantamiento", async () => {
-    for (const url of [
-      `${baseUrl}/surveys/${surveyId}/photos/${randomUUID()}`,
-      `${baseUrl}/surveys/${otherSurveyId}/photos/${photo.id}`,
-    ]) {
-      const response = await fetch(url);
+    for (const path of [`/surveys/${surveyId}/photos/${randomUUID()}`, `/surveys/${otherSurveyId}/photos/${photo.id}`]) {
+      const response = await authFetch(path);
 
       assert.equal(response.status, 404);
       assert.deepEqual(await response.json(), {
@@ -341,7 +390,7 @@ describe("GET /surveys/:id/photos/:photoId", () => {
   });
 
   test("responde 400 si el id de la foto no es un UUID", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${surveyId}/photos/no-es-uuid`);
+    const response = await authFetch(`/surveys/${surveyId}/photos/no-es-uuid`);
     const body = (await response.json()) as Record<string, any>;
 
     assert.equal(response.status, 400);
@@ -369,7 +418,7 @@ describe("GET /surveys/:id/geojson", () => {
   }
 
   test("descarga el levantamiento como archivo GeoJSON", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${survey.id}/geojson`);
+    const response = await authFetch(`/surveys/${survey.id}/geojson`);
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "application/geo+json; charset=utf-8");
@@ -413,7 +462,7 @@ describe("GET /surveys/:id/geojson", () => {
   });
 
   test("responde 404 si el levantamiento no existe", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${randomUUID()}/geojson`);
+    const response = await authFetch(`/surveys/${randomUUID()}/geojson`);
 
     assert.equal(response.status, 404);
     assert.equal(((await response.json()) as Record<string, any>).code, "SURVEY_NOT_FOUND");
@@ -421,14 +470,14 @@ describe("GET /surveys/:id/geojson", () => {
 
   test("permite que el admin web descargue el archivo y lea su nombre", { skip: !env.corsOrigins[0] }, async () => {
     const origin = env.corsOrigins[0] as string;
-    const response = await fetch(`${baseUrl}/surveys/${survey.id}/geojson`, { headers: { Origin: origin } });
+    const response = await authFetch(`/surveys/${survey.id}/geojson`, { headers: { Origin: origin } });
 
     assert.equal(response.headers.get("access-control-allow-origin"), origin);
     assert.equal(response.headers.get("access-control-expose-headers"), "Content-Disposition");
   });
 
   test("no habilita CORS para orígenes desconocidos", async () => {
-    const response = await fetch(`${baseUrl}/surveys/${survey.id}/geojson`, {
+    const response = await authFetch(`/surveys/${survey.id}/geojson`, {
       headers: { Origin: "https://desconocido.example" },
     });
 

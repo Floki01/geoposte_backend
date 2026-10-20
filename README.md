@@ -73,3 +73,23 @@ npm run dev
 ```
 
 `GET http://localhost:3000/health` responde `{ "status": "ok" }`.
+
+## Producción / Coolify
+
+El archivo `docker-compose.yml` es solo para desarrollo local.
+
+Para desplegar usá `docker-compose.prod.yml` + `Dockerfile`:
+
+1. En Coolify: **New Resource → Docker Compose**.
+2. Apuntá al repo y seleccioná `docker-compose.prod.yml`.
+3. Cargá las variables de `.env.production.example` (passwords y `JWT_ACCESS_SECRET` fuertes).
+4. Publicá el dominio sobre el servicio `api` (puerto **3000**).
+5. Postgres y MinIO quedan en la red interna (sin puertos públicos).
+
+Al arrancar, el contenedor `api` ejecuta `prisma migrate deploy` y después levanta el servidor.
+
+Crear el primer usuario (con el stack ya arriba):
+
+```bash
+docker compose -f docker-compose.prod.yml exec api npm run create-user -- admin@tudominio.com "PasswordSegura" "Admin" ADMIN
+```

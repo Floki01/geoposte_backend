@@ -1,0 +1,91 @@
+# Stack de producción para Coolify (o docker compose en un VPS).
+# - Solo la API queda expuesta (puerto 3000).
+# - Postgres y MinIO quedan en la red interna.
+#
+# En Coolify: New Resource → Docker Compose → este archivo.
+# Define las variables de entorno / secrets listadas abajo.
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-geoposte}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-geoposte}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN_DAYS: ${JWT_REFRESH_EXPIRES_IN_DAYS:-7}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: "9000"
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-geoposte}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      - geoposte
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  postgres:
+    image: postgis/postgis:18-3.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-geoposte}
+      POSTGRES_USER: ${POSTGRES_USER:-geoposte}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-geoposte} -d ${POSTGRES_DB:-geoposte}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - geoposte
+    # Sin ports: la DB no es pública.
+
+  minio:
+    # Compatible con la API S3/MinIO (la imagen oficial exige login).
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    networks:
+      - geoposte
+    # Sin ports: el storage no es público; la API habla por la red interna.
+
+volumes:
+  postgres_data:
+  minio_data:
+
+networks:
+  geoposte:
