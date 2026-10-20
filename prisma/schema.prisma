@@ -7,3 +7,100 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum TipoPoste {
+  POSTE_8_7
+  POSTE_10
+  POSTE_11_5
+  POSTE_13_5
+  POSTE_15
+  POSTE_17_5
+
+  @@map("tipo_poste")
+}
+
+enum TipoCable {
+  ALAMBRE_CU_DURO_DES_6_AWG_1_FAS_BT_N
+  ALAMBRE_CU_DURO_DES_6_AWG_2_FAS_BT_N
+  ALAMBRE_CU_DURO_DES_6_AWG_3_FAS_BT_N
+  CABLE_ALU_AIS_XLPE_PREENS_1X25_25_1_FAS_BT_N
+  CABLE_ALU_AIS_XLPE_PREENS_1X25_25_2_FAS_BT_N
+  CABLE_ALU_AIS_XLPE_BT_3X50_50_MM2_3_FAS_BT_N
+  ALAMBRE_CU_DURO_DES_6_AWG_1_FAS_MT
+  ALAMBRE_CU_DURO_DES_6_AWG_2_FAS_MT
+  ALAMBRE_CU_DURO_DES_6_AWG_3_FAS_MT
+  CABLE_ALU_AIS_XLPE_AAAC_4_AWG_1_FAS_MT
+  CABLE_ALU_AIS_XLPE_AAAC_4_AWG_2_FAS_MT
+  CABLE_ALU_AIS_XLPE_AAAC_4_AWG_3_FAS_MT
+  CONDUCTOR_BICAPA_AAAC_35_MM2_1_FAS_MT
+  CONDUCTOR_BICAPA_AAAC_35_MM2_2_FAS_MT
+  CONDUCTOR_BICAPA_AAAC_35_MM2_3_FAS_MT
+
+  @@map("tipo_cable")
+}
+
+/// Un levantamiento agrupa un grafo: los postes son nodos y las conexiones son tramos.
+model Levantamiento {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nombre        String   @db.VarChar(150)
+  observaciones String?  @db.Text
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
+
+  postes     Poste[]
+  conexiones Conexion[]
+
+  @@map("levantamientos")
+}
+
+model Poste {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  levantamientoId String    @map("levantamiento_id") @db.Uuid
+  codigo          String?   @db.VarChar(100)
+  tipo            TipoPoste @default(POSTE_8_7)
+  ubicacion       Unsupported("geography(Point, 4326)") @map("ubicacion")
+  creadoEn        DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
+  actualizadoEn   DateTime  @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(6)
+
+  levantamiento     Levantamiento @relation(fields: [levantamientoId], references: [id], onDelete: Cascade)
+  fotos             FotoPoste[]
+  conexionesOrigen  Conexion[]    @relation("ConexionOrigen")
+  conexionesDestino Conexion[]    @relation("ConexionDestino")
+
+  @@unique([id, levantamientoId])
+  @@index([levantamientoId])
+  @@index([ubicacion], type: Gist, map: "postes_ubicacion_idx")
+  @@map("postes")
+}
+
+model FotoPoste {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  posteId       String   @map("poste_id") @db.Uuid
+  claveArchivo  String   @map("clave_archivo") @db.VarChar(500)
+  nombreArchivo String   @map("nombre_archivo") @db.VarChar(255)
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
+
+  poste Poste @relation(fields: [posteId], references: [id], onDelete: Cascade)
+
+  @@index([posteId])
+  @@map("fotos_poste")
+}
+
+/// Tramo dirigido de un poste a otro. El mismo par puede repetirse; un poste no puede conectarse consigo mismo.
+model Conexion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  levantamientoId String    @map("levantamiento_id") @db.Uuid
+  posteOrigenId   String    @map("poste_origen_id") @db.Uuid
+  posteDestinoId  String    @map("poste_destino_id") @db.Uuid
+  tipo            TipoCable
+  creadoEn        DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
+  actualizadoEn   DateTime  @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(6)
+
+  levantamiento Levantamiento @relation(fields: [levantamientoId], references: [id], onDelete: Cascade)
+  posteOrigen   Poste         @relation("ConexionOrigen", fields: [posteOrigenId, levantamientoId], references: [id, levantamientoId], onDelete: Cascade)
+  posteDestino  Poste         @relation("ConexionDestino", fields: [posteDestinoId, levantamientoId], references: [id, levantamientoId], onDelete: Cascade)
+
+  @@index([levantamientoId])
+  @@index([posteOrigenId])
+  @@index([posteDestinoId])
+  @@map("conexiones")
+}
