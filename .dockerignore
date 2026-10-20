@@ -1,0 +1,14 @@
+node_modules
+dist
+src/generated
+.git
+.cursor
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.log
+README.md
+**/*.test.ts
+coverage
+.DS_Store

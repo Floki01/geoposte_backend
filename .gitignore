@@ -1,6 +1,9 @@
 node_modules/
 dist/
+src/generated/
 *.log
 .env
 .env.*
 !.env.example
+!.env.production.example
+.cursor/
