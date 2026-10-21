@@ -5,6 +5,7 @@ import { AppError, validationError, type FieldErrors } from "../../shared/app-er
 import {
   findSurveyGraph,
   findSurveyPhoto,
+  deleteSurveyRecord,
   findSurveys,
   insertSurvey,
   updateSurveyRecords,
@@ -265,6 +266,18 @@ export async function updateSurvey(id: string, input: UpdateSurveyInput): Promis
   }
 
   return getSurvey(id);
+}
+
+export async function deleteSurvey(id: string): Promise<void> {
+  const storageKeys = await deleteSurveyRecord(id);
+
+  if (storageKeys === null) {
+    throw new AppError(404, "SURVEY_NOT_FOUND", "No se encontró el levantamiento solicitado");
+  }
+
+  await deleteFiles(storageKeys).catch((error: unknown) => {
+    console.error("No se pudieron borrar las fotos de un levantamiento eliminado", error);
+  });
 }
 
 export async function listSurveys({ page, pageSize }: ListSurveysQuery): Promise<SurveyPage> {

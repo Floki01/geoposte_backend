@@ -584,6 +584,55 @@ describe("PATCH /surveys/:id", () => {
   });
 });
 
+describe("DELETE /surveys/:id", () => {
+  test("elimina el levantamiento, su grafo y sus fotos", async () => {
+    const created = await postSurvey(
+      surveyForm(validSurvey, { "foto-1": jpeg("IMG_0001.jpg"), "foto-2": jpeg("IMG_0002.jpg") }),
+    );
+    assert.equal(created.status, 201);
+    const surveyId = created.body.data.id as string;
+
+    const photos = await prisma.fotoPoste.findMany({
+      where: { poste: { levantamientoId: surveyId } },
+      select: { claveArchivo: true },
+    });
+    assert.equal(photos.length, 2);
+
+    const response = await authFetch(`/surveys/${surveyId}`, { method: "DELETE" });
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), "");
+
+    const missing = await authFetch(`/surveys/${surveyId}`);
+    assert.equal(missing.status, 404);
+    assert.equal(await prisma.poste.count({ where: { levantamientoId: surveyId } }), 0);
+    assert.equal(await prisma.conexion.count({ where: { levantamientoId: surveyId } }), 0);
+    for (const photo of photos) {
+      assert.equal(await fileExists(photo.claveArchivo), false);
+    }
+  });
+
+  test("responde 404 si el levantamiento no existe", async () => {
+    const response = await authFetch(`/surveys/${randomUUID()}`, { method: "DELETE" });
+
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      code: "SURVEY_NOT_FOUND",
+      message: "No se encontró el levantamiento solicitado",
+      errors: null,
+    });
+  });
+
+  test("responde 400 si el id no es un UUID", async () => {
+    const response = await authFetch("/surveys/no-es-uuid", { method: "DELETE" });
+    const body = (await response.json()) as Record<string, any>;
+
+    assert.equal(response.status, 400);
+    assert.equal(body.code, "VALIDATION_ERROR");
+    assert.deepEqual(body.errors, { id: "El id del levantamiento debe ser un UUID válido" });
+  });
+});
+
 test("las rutas inexistentes responden 404 con el formato estándar", async () => {
   const response = await fetch(`${baseUrl}/no-existe`);
 

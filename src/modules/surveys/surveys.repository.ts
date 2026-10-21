@@ -255,6 +255,23 @@ export async function findSurveys(skip: number, take: number): Promise<{ surveys
   };
 }
 
+/** Deletes the survey and its graph. Returns null when it does not exist, otherwise the storage keys of its photos. */
+export async function deleteSurveyRecord(id: string): Promise<string[] | null> {
+  return prisma.$transaction(async (tx) => {
+    const survey = await tx.levantamiento.findUnique({ where: { id }, select: { id: true } });
+    if (!survey) {
+      return null;
+    }
+
+    const photos = await tx.fotoPoste.findMany({
+      where: { poste: { levantamientoId: id } },
+      select: { claveArchivo: true },
+    });
+    await tx.levantamiento.delete({ where: { id } });
+    return photos.map((photo) => photo.claveArchivo);
+  });
+}
+
 export async function findSurveyPhoto(
   surveyId: string,
   photoId: string,

@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../../shared/http-response.js";
 import {
   createSurvey,
+  deleteSurvey,
   exportSurveyGeoJson,
   getSurvey,
   getSurveyPhoto,
@@ -45,6 +46,11 @@ export async function getSurveyHandler(req: Request, res: Response): Promise<voi
 export async function updateSurveyHandler(req: Request, res: Response): Promise<void> {
   const survey = await updateSurvey(parseSurveyId(req.params.id), parseUpdateSurveyInput(req.body));
   sendSuccess(res, 200, "Levantamiento actualizado correctamente", survey);
+}
+
+export async function deleteSurveyHandler(req: Request, res: Response): Promise<void> {
+  await deleteSurvey(parseSurveyId(req.params.id));
+  res.status(204).send();
 }
 
 export async function downloadSurveyGeoJsonHandler(req: Request, res: Response): Promise<void> {
