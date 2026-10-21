@@ -11,6 +11,7 @@ export async function loginHandler(req: Request, res: Response): Promise<void> {
 export async function refreshHandler(req: Request, res: Response): Promise<void> {
   const { refreshToken } = parseRefreshInput(req.body);
   const session = await refreshSession(refreshToken);
+  
   sendSuccess(res, 200, "Sesión renovada correctamente", session);
 }
 
