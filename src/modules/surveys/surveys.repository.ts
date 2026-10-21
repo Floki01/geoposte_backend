@@ -68,7 +68,97 @@ export interface SurveyGraph {
   }[];
 }
 
+export interface PoleUpdate {
+  id: string;
+  type?: PoleType;
+  code?: string | null;
+}
+
+export interface ConnectionUpdate {
+  id: string;
+  cableType: CableType;
+}
+
+export interface SurveyUpdate {
+  name?: string;
+  notes?: string | null;
+  poles: PoleUpdate[];
+  connections: ConnectionUpdate[];
+}
+
+export type SurveyUpdateResult =
+  | { status: "missing_survey" }
+  | { status: "missing_items"; poles: number[]; connections: number[] }
+  | { status: "updated" };
+
 const TRANSACTION_TIMEOUT_MS = 30_000;
+
+export async function updateSurveyRecords(surveyId: string, update: SurveyUpdate): Promise<SurveyUpdateResult> {
+  return prisma.$transaction(
+    async (tx) => {
+      const survey = await tx.levantamiento.findUnique({ where: { id: surveyId }, select: { id: true } });
+      if (!survey) {
+        return { status: "missing_survey" };
+      }
+
+      const foundPoles =
+        update.poles.length === 0
+          ? []
+          : await tx.poste.findMany({
+              where: { levantamientoId: surveyId, id: { in: update.poles.map((pole) => pole.id) } },
+              select: { id: true },
+            });
+      const foundPoleIds = new Set(foundPoles.map((pole) => pole.id));
+      const missingPoles = update.poles.flatMap((pole, index) => (foundPoleIds.has(pole.id) ? [] : [index]));
+
+      const foundConnections =
+        update.connections.length === 0
+          ? []
+          : await tx.conexion.findMany({
+              where: { levantamientoId: surveyId, id: { in: update.connections.map((connection) => connection.id) } },
+              select: { id: true },
+            });
+      const foundConnectionIds = new Set(foundConnections.map((connection) => connection.id));
+      const missingConnections = update.connections.flatMap((connection, index) =>
+        foundConnectionIds.has(connection.id) ? [] : [index],
+      );
+
+      if (missingPoles.length > 0 || missingConnections.length > 0) {
+        return { status: "missing_items", poles: missingPoles, connections: missingConnections };
+      }
+
+      if (update.name !== undefined || update.notes !== undefined) {
+        await tx.levantamiento.update({
+          where: { id: surveyId },
+          data: {
+            ...(update.name !== undefined ? { nombre: update.name } : {}),
+            ...(update.notes !== undefined ? { observaciones: update.notes } : {}),
+          },
+        });
+      }
+
+      for (const pole of update.poles) {
+        await tx.poste.update({
+          where: { id: pole.id },
+          data: {
+            ...(pole.type !== undefined ? { tipo: pole.type } : {}),
+            ...(pole.code !== undefined ? { codigo: pole.code } : {}),
+          },
+        });
+      }
+
+      for (const connection of update.connections) {
+        await tx.conexion.update({
+          where: { id: connection.id },
+          data: { tipo: connection.cableType },
+        });
+      }
+
+      return { status: "updated" };
+    },
+    { timeout: TRANSACTION_TIMEOUT_MS },
+  );
+}
 
 export async function insertSurvey(survey: NewSurvey): Promise<{ createdAt: Date }> {
   return prisma.$transaction(

@@ -485,6 +485,105 @@ describe("GET /surveys/:id/geojson", () => {
   });
 });
 
+describe("PATCH /surveys/:id", () => {
+  test("actualiza el tipo de poste, el tipo de cable y los datos del levantamiento", async () => {
+    const created = await postSurvey(
+      surveyForm(validSurvey, { "foto-1": jpeg("IMG_0001.jpg"), "foto-2": jpeg("IMG_0002.jpg") }),
+    );
+    assert.equal(created.status, 201);
+    createdSurveyIds.push(created.body.data.id);
+
+    const detailResponse = await authFetch(`/surveys/${created.body.data.id}`);
+    const detail = (await detailResponse.json()) as Record<string, any>;
+    const pole = detail.data.poles.find((candidate: { code: string | null }) => candidate.code === "A-01");
+    const otherPole = detail.data.poles.find((candidate: { code: string | null }) => candidate.code === null);
+    const connection = detail.data.connections.find(
+      (candidate: { fromPoleId: string }) => candidate.fromPoleId === pole.id && candidate.toPoleId === otherPole.id,
+    );
+
+    const response = await authFetch(`/surveys/${created.body.data.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Barrio Norte editado",
+        notes: null,
+        poles: [{ id: pole.id, type: "POSTE_15" }],
+        connections: [{ id: connection.id, cableType: "ALAMBRE_CU_DURO_DES_6_AWG_3_FAS_MT" }],
+      }),
+    });
+    const body = (await response.json()) as Record<string, any>;
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.message, "Levantamiento actualizado correctamente");
+    assert.equal(body.data.name, "Barrio Norte editado");
+    assert.equal(body.data.notes, null);
+
+    const updatedPole = body.data.poles.find((candidate: { id: string }) => candidate.id === pole.id);
+    assert.equal(updatedPole.type, "POSTE_15");
+    assert.equal(updatedPole.code, "A-01");
+    assert.equal(updatedPole.latitude, -34.9011);
+    assert.equal(updatedPole.longitude, -56.1645);
+    assert.equal(updatedPole.photos.length, 2);
+
+    const updatedConnection = body.data.connections.find((candidate: { id: string }) => candidate.id === connection.id);
+    assert.equal(updatedConnection.cableType, "ALAMBRE_CU_DURO_DES_6_AWG_3_FAS_MT");
+
+    const unchangedPole = body.data.poles.find((candidate: { id: string }) => candidate.id === otherPole.id);
+    assert.equal(unchangedPole.type, "POSTE_8_7");
+  });
+
+  test("responde 404 si el levantamiento o un poste no existen", async () => {
+    const missingSurvey = await authFetch(`/surveys/${randomUUID()}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Otro nombre" }),
+    });
+    assert.equal(missingSurvey.status, 404);
+    assert.equal(((await missingSurvey.json()) as Record<string, any>).code, "SURVEY_NOT_FOUND");
+
+    const created = await postSurvey(surveyForm({ name: "Sin cambios", poles: [{ ref: "p1", latitude: -34.9, longitude: -56.1 }] }));
+    assert.equal(created.status, 201);
+    createdSurveyIds.push(created.body.data.id);
+
+    const response = await authFetch(`/surveys/${created.body.data.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ poles: [{ id: randomUUID(), type: "POSTE_10" }] }),
+    });
+    const body = (await response.json()) as Record<string, any>;
+
+    assert.equal(response.status, 404);
+    assert.equal(body.code, "SURVEY_ITEM_NOT_FOUND");
+    assert.equal(body.errors["poles.0.id"], "No se encontró el poste en este levantamiento");
+  });
+
+  test("rechaza un cuerpo vacío o un tipo de poste inválido", async () => {
+    const created = await postSurvey(surveyForm({ name: "Validación", poles: [{ ref: "p1", latitude: -34.9, longitude: -56.1 }] }));
+    assert.equal(created.status, 201);
+    createdSurveyIds.push(created.body.data.id);
+    const detail = (await (await authFetch(`/surveys/${created.body.data.id}`)).json()) as Record<string, any>;
+
+    const empty = await authFetch(`/surveys/${created.body.data.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(empty.status, 400);
+    assert.equal(((await empty.json()) as Record<string, any>).code, "VALIDATION_ERROR");
+
+    const invalid = await authFetch(`/surveys/${created.body.data.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ poles: [{ id: detail.data.poles[0].id, type: "POSTE_X" }] }),
+    });
+    const body = (await invalid.json()) as Record<string, any>;
+    assert.equal(invalid.status, 400);
+    assert.equal(body.code, "VALIDATION_ERROR");
+    assert.ok(body.errors["poles.0.type"]);
+  });
+});
+
 test("las rutas inexistentes responden 404 con el formato estándar", async () => {
   const response = await fetch(`${baseUrl}/no-existe`);
 

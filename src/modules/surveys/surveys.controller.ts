@@ -7,9 +7,16 @@ import {
   getSurvey,
   getSurveyPhoto,
   listSurveys,
+  updateSurvey,
   type UploadedPhoto,
 } from "./surveys.service.js";
-import { parseCreateSurveyInput, parseListSurveysQuery, parsePhotoId, parseSurveyId } from "./surveys.validation.js";
+import {
+  parseCreateSurveyInput,
+  parseListSurveysQuery,
+  parsePhotoId,
+  parseSurveyId,
+  parseUpdateSurveyInput,
+} from "./surveys.validation.js";
 
 export async function createSurveyHandler(req: Request, res: Response): Promise<void> {
   const input = parseCreateSurveyInput(req.body?.data);
@@ -33,6 +40,11 @@ export async function listSurveysHandler(req: Request, res: Response): Promise<v
 export async function getSurveyHandler(req: Request, res: Response): Promise<void> {
   const survey = await getSurvey(parseSurveyId(req.params.id));
   sendSuccess(res, 200, "Levantamiento obtenido correctamente", survey);
+}
+
+export async function updateSurveyHandler(req: Request, res: Response): Promise<void> {
+  const survey = await updateSurvey(parseSurveyId(req.params.id), parseUpdateSurveyInput(req.body));
+  sendSuccess(res, 200, "Levantamiento actualizado correctamente", survey);
 }
 
 export async function downloadSurveyGeoJsonHandler(req: Request, res: Response): Promise<void> {

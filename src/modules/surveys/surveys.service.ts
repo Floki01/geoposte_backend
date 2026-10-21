@@ -7,12 +7,13 @@ import {
   findSurveyPhoto,
   findSurveys,
   insertSurvey,
+  updateSurveyRecords,
   type NewSurvey,
   type SurveyGraph,
   type SurveySummary,
   type SurveyTotals,
 } from "./surveys.repository.js";
-import type { CreateSurveyInput, ListSurveysQuery } from "./surveys.validation.js";
+import type { CreateSurveyInput, ListSurveysQuery, UpdateSurveyInput } from "./surveys.validation.js";
 
 export interface UploadedPhoto {
   fieldName: string;
@@ -233,6 +234,37 @@ export async function createSurvey(input: CreateSurveyInput, files: UploadedPhot
     });
     throw error;
   }
+}
+
+export async function updateSurvey(id: string, input: UpdateSurveyInput): Promise<SurveyDetail> {
+  const result = await updateSurveyRecords(id, {
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes } : {}),
+    poles: input.poles ?? [],
+    connections: input.connections ?? [],
+  });
+
+  if (result.status === "missing_survey") {
+    throw new AppError(404, "SURVEY_NOT_FOUND", "No se encontró el levantamiento solicitado");
+  }
+
+  if (result.status === "missing_items") {
+    const errors: FieldErrors = {};
+    for (const index of result.poles) {
+      errors[`poles.${index}.id`] = "No se encontró el poste en este levantamiento";
+    }
+    for (const index of result.connections) {
+      errors[`connections.${index}.id`] = "No se encontró el tramo en este levantamiento";
+    }
+    throw new AppError(
+      404,
+      "SURVEY_ITEM_NOT_FOUND",
+      "Algunos postes o tramos no pertenecen a este levantamiento",
+      errors,
+    );
+  }
+
+  return getSurvey(id);
 }
 
 export async function listSurveys({ page, pageSize }: ListSurveysQuery): Promise<SurveyPage> {
